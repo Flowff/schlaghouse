@@ -80,6 +80,12 @@ async function supabaseStore() {
         .order("created_at", { ascending: false }).limit(1).maybeSingle());
     },
 
+    async addSpin(x) { ok(await sb.from("spins").insert(x)); },
+    async listSpins() { return ok(await sb.from("spins").select("*").order("created_at", { ascending: false }).limit(5)); },
+
+    async addCleaning(x) { ok(await sb.from("cleanings").insert(x)); },
+    async listCleanings() { return ok(await sb.from("cleanings").select("*").order("created_at", { ascending: false }).limit(5)); },
+
     async notify(payload) {
       const { error } = await sb.functions.invoke("notify", { body: payload });
       if (error) console.warn("notify:", error);
@@ -94,11 +100,13 @@ async function supabaseStore() {
     },
     async removeSubscription(endpoint) { await sb.from("push_subscriptions").delete().eq("endpoint", endpoint); },
 
-    subscribe(onChange, onHeart) {
+    subscribe(onChange, onHeart, onSpin) {
       sb.channel("schlaghouse")
         .on("postgres_changes", { event: "*", schema: "public", table: "alerts" }, () => onChange())
         .on("postgres_changes", { event: "*", schema: "public", table: "shopping_items" }, () => onChange())
         .on("postgres_changes", { event: "INSERT", schema: "public", table: "hearts" }, (p) => onHeart(p.new))
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "spins" }, (p) => onSpin(p.new))
+        .on("postgres_changes", { event: "*", schema: "public", table: "cleanings" }, () => loadCleanings())
         .subscribe();
     },
   };
@@ -126,6 +134,10 @@ function demoStore() {
     async clearDone() { save("items", load("items").filter((x) => !x.done)); },
     async addHeart() {},
     async lastHeart() { return null; },
+    async addSpin(x) { save("spins", [{ ...x, id: id(), author_id: "demo", created_at: now() }, ...load("spins")].slice(0, 5)); },
+    async listSpins() { return load("spins"); },
+    async addCleaning(x) { save("cleanings", [{ ...x, id: id(), author_id: "demo", created_at: now() }, ...load("cleanings")].slice(0, 5)); },
+    async listCleanings() { return load("cleanings"); },
     async notify(p) { console.log("(démo) notification :", p); return true; },
     async saveSubscription() {},
     async removeSubscription() {},
@@ -277,6 +289,185 @@ async function sendHeart() {
   } catch (e) { console.error(e); toast("Le cœur n'est pas parti 💔"); }
 }
 
+
+// ── La roue du Granou ────────────────────────────────────────
+const SVG_NS = "http://www.w3.org/2000/svg";
+const WHEEL_COLORS = ["#E8574A", "#F2A541", "#5B9BD5", "#6BBF8A"];
+let wheelRotation = 0;
+let spinning = false;
+
+const WHEEL_NAMES = ["Père", "Mère"];
+const wheelNames = () => WHEEL_NAMES;
+function drawWheel() {
+  const names = wheelNames();
+  const n = names.length;
+  const svg = $("#wheel");
+  svg.replaceChildren();
+  const pt = (a, r) => [r * Math.sin(a), -r * Math.cos(a)];
+  names.forEach((name, i) => {
+    const a0 = (i / n) * 2 * Math.PI, a1 = ((i + 1) / n) * 2 * Math.PI;
+    const [x0, y0] = pt(a0, 96), [x1, y1] = pt(a1, 96);
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", `M0 0 L${x0} ${y0} A96 96 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1} ${y1} Z`);
+    path.setAttribute("fill", WHEEL_COLORS[i % WHEEL_COLORS.length]);
+    path.setAttribute("stroke", "#fff");
+    path.setAttribute("stroke-width", "2");
+    svg.append(path);
+    const mid = (a0 + a1) / 2, deg = (mid * 180) / Math.PI;
+    const [tx, ty] = pt(mid, 60);
+    const t = document.createElementNS(SVG_NS, "text");
+    t.setAttribute("x", tx); t.setAttribute("y", ty);
+    t.setAttribute("text-anchor", "middle"); t.setAttribute("dominant-baseline", "middle");
+    t.setAttribute("transform", `rotate(${deg <= 180 ? deg - 90 : deg - 270} ${tx} ${ty})`);
+    t.textContent = name.length > 11 ? name.slice(0, 10) + "…" : name;
+    svg.append(t);
+  });
+}
+async function loadSpins() {
+  try {
+    const spins = await store.listSpins();
+    $("#spin-history").replaceChildren(
+      ...spins.map((sp) => el("li", {}, "🐾 ", el("b", {}, sp.result), sp.question ? ` · ${sp.question}` : "", ` · ${ago(sp.created_at)}`))
+    );
+  } catch (e) { console.warn(e); }
+}
+function openWheel() {
+  if (!$("#wheel").childElementCount) drawWheel();
+  loadSpins();
+}
+async function spinWheel() {
+  if (spinning) return;
+  spinning = true;
+  $("#btn-spin").disabled = true;
+  const names = wheelNames();
+  const n = names.length, slice = 360 / n;
+  const idx = crypto.getRandomValues(new Uint32Array(1))[0] % n;
+  const target = idx * slice + slice / 2 + (Math.random() - 0.5) * slice * 0.7;
+  const current = ((wheelRotation % 360) + 360) % 360;
+  const delta = (((360 - target - current) % 360) + 360) % 360;
+
+  const res = $("#wheel-result");
+  res.classList.remove("win");
+  res.textContent = "Granou donne un coup de patte…";
+  const cat = $("#granou");
+  cat.classList.remove("swipe"); void cat.getBBox(); cat.classList.add("swipe");
+  await new Promise((r) => setTimeout(r, 450)); // la patte touche la roue
+  haptic();
+  wheelRotation += 360 * 6 + delta;
+  $("#wheel").style.transform = `rotate(${wheelRotation}deg)`;
+  await new Promise((r) => setTimeout(r, 4700));
+
+  const result = names[idx];
+  const q = $("#wheel-question").value.trim();
+  res.textContent = `🐾 Granou a choisi : ${result} !`;
+  res.classList.add("win");
+  haptic();
+  spinning = false;
+  $("#btn-spin").disabled = false;
+  try {
+    await store.addSpin({ question: q || null, result, author_name: myName() });
+    store.notify({
+      title: `🐾 ${q ? q.charAt(0).toUpperCase() + q.slice(1) : "La roue du Granou"}`,
+      body: `Granou a choisi : ${result} !`,
+      tag: "spin",
+    });
+    loadSpins();
+  } catch (e) { console.error(e); toast("Résultat non partagé"); }
+}
+
+// ── Schlagitude ──────────────────────────────────────────────
+const SCHLAG_MAX = 15; // jours
+const SCHLAG_MOODS = [
+  [0, "✨ Étincelante ! On pourrait manger par terre."],
+  [3, "🙂 Propre, rien à dire."],
+  [5, "🤏 Quelques grains de poussière se baladent."],
+  [7, "💩 Ça commence à sentir le caca."],
+  [9, "🕸️ Les araignées emménagent."],
+  [11, "🤧 Ça commence à piquer le nez."],
+  [13, "😾 Granou fait ses valises."],
+  [15, "🚨 SCHLAG TOTALE ! Dépoussiérage obligatoire."],
+];
+let cleanings = [];
+
+function buildGauge() {
+  const g = $("#gauge-arc");
+  if (g.childElementCount) return;
+  const cx = 120, cy = 118, r = 92, seg = SCHLAG_MAX;
+  const pt = (deg, rad) => [cx + rad * Math.cos((deg * Math.PI) / 180), cy - rad * Math.sin((deg * Math.PI) / 180)];
+  for (let i = 0; i < seg; i++) {
+    const a0 = 180 - (i / seg) * 180, a1 = 180 - ((i + 1) / seg) * 180;
+    const [x0, y0] = pt(a0, r), [x1, y1] = pt(a1, r), [x2, y2] = pt(a1, r - 20), [x3, y3] = pt(a0, r - 20);
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", `M${x0} ${y0} A${r} ${r} 0 0 1 ${x1} ${y1} L${x2} ${y2} A${r - 20} ${r - 20} 0 0 0 ${x3} ${y3} Z`);
+    const hue = 135 - (i / (seg - 1)) * 115;
+    path.setAttribute("fill", `hsl(${hue} 60% ${52 - i * 1.2}%)`);
+    path.setAttribute("stroke", "var(--card)");
+    path.setAttribute("stroke-width", "1.5");
+    g.append(path);
+  }
+  for (const d of [0, 5, 10, 15]) {
+    const [tx, ty] = pt(180 - (d / seg) * 180, r + 11);
+    const t = document.createElementNS(SVG_NS, "text");
+    t.setAttribute("x", tx); t.setAttribute("y", ty + 3); t.setAttribute("text-anchor", "middle");
+    t.textContent = d + " j";
+    g.append(t);
+  }
+}
+
+function currentLevel() {
+  const last = cleanings[0];
+  if (!last) return null;
+  const days = Math.max(0, (Date.now() - new Date(last.created_at)) / 86400000);
+  return Math.min(1, (last.level_after || 0) + days / SCHLAG_MAX);
+}
+function renderSchlag() {
+  buildGauge();
+  const last = cleanings[0];
+  const level = currentLevel() ?? 0;
+  const days = level * SCHLAG_MAX; // « jours de saleté » équivalents
+  $("#needle").style.transform = `translate(120px, 118px) rotate(${-90 + level * 180}deg)`;
+  $("#schlag-pct").textContent = Math.round(level * 100) + " %";
+  $("#grime").setAttribute("opacity", (level * 0.35).toFixed(2));
+  document.querySelectorAll("#house .dirt").forEach((d) => d.classList.toggle("on", !!last && days >= +d.dataset.day));
+  const mood = [...SCHLAG_MOODS].reverse().find(([d]) => days >= d);
+  $("#schlag-mood").textContent = last ? mood[1] : "Pas encore de ménage enregistré.";
+  if (!last) $("#schlag-meta").textContent = "Appuie sur « Tout ! » après votre prochain ménage pour lancer le compteur.";
+  else {
+    const left = Math.ceil((1 - level) * SCHLAG_MAX);
+    const what = last.amount >= 1 ? "grand ménage" : `−${Math.round(last.amount * 100)} %`;
+    $("#schlag-meta").textContent =
+      `Dernier ménage ${ago(last.created_at)} (${last.author_name || "?"}, ${what}) · ` +
+      (level < 1 ? `schlag totale dans ${left} jour${left > 1 ? "s" : ""}` : "c'est le moment !");
+  }
+  $("#schlag-count").hidden = !(last && level >= 1);
+  $("#clean-history").replaceChildren(
+    ...cleanings.slice(0, 5).map((c) => el("li", {}, "🧹 ", el("b", {}, c.author_name || "?"),
+      ` · ${c.amount >= 1 ? "grand ménage" : "−" + Math.round(c.amount * 100) + " %"}`,
+      ` · ${new Date(c.created_at).toLocaleDateString("fr-BE", { weekday: "short", day: "numeric", month: "short" })}`))
+  );
+}
+async function loadCleanings() {
+  try { cleanings = await store.listCleanings(); renderSchlag(); } catch (e) { console.warn(e); }
+}
+async function markCleaned(amount) {
+  const before = currentLevel() ?? 1;
+  const after = Math.max(0, before - amount);
+  const label = amount >= 1 ? "un grand ménage" : `−${Math.round(amount * 100)} %`;
+  if (!confirm(`Confirmer ${label} ? Schlagitude : ${Math.round(before * 100)} % → ${Math.round(after * 100)} %`)) return;
+  haptic();
+  try {
+    await store.addCleaning({ author_name: myName(), amount, level_after: after });
+    await loadCleanings();
+    flyHearts(amount >= 1 ? 9 : 4);
+    toast(`Schlagitude : ${Math.round(after * 100)} % ✨`);
+    store.notify({
+      title: amount >= 1 ? "🧹 Grand ménage !" : "🧹 Petit coup de ménage",
+      body: `${myName()} a dépoussiéré (${label}). Schlagitude : ${Math.round(after * 100)} %`,
+      tag: "schlag",
+    });
+  } catch (e) { console.error(e); toast("Impossible d'enregistrer le ménage"); }
+}
+
 // ── Notifications push ───────────────────────────────────────
 const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -329,10 +520,12 @@ async function showMain() {
   await refresh();
   store.subscribe(
     () => refresh(),
-    (h) => { if (h.author_id !== state.user.id) { flyHearts(12); toast(`❤️ de ${h.author_name}`); refresh(); } }
+    (h) => { if (h.author_id !== state.user.id) { flyHearts(12); toast(`❤️ de ${h.author_name}`); refresh(); } },
+    (sp) => { if (sp.author_id !== state.user.id) { toast(`🐾 Granou a choisi : ${sp.result}`); if (!$("#tab-wheel").hidden) loadSpins(); } }
   );
   if (!DEMO && pushSupported() && Notification.permission === "granted") registerPush().catch(console.warn);
-  setInterval(renderAlerts, 60_000); // met à jour « il y a X min »
+  loadCleanings();
+  setInterval(() => { renderAlerts(); renderSchlag(); }, 60_000); // met à jour « il y a X min »
 }
 
 function bindUI() {
@@ -351,13 +544,16 @@ function bindUI() {
   document.querySelectorAll(".tab-btn").forEach((b) =>
     b.addEventListener("click", () => {
       document.querySelectorAll(".tab-btn").forEach((x) => x.classList.toggle("active", x === b));
-      $("#tab-home").hidden = b.dataset.tab !== "home";
-      $("#tab-list").hidden = b.dataset.tab !== "list";
+      document.querySelectorAll(".tab").forEach((t) => (t.hidden = t.id !== "tab-" + b.dataset.tab));
+      if (b.dataset.tab === "wheel") openWheel();
+      if (b.dataset.tab === "schlag") renderSchlag();
       window.scrollTo(0, 0);
     })
   );
 
   $("#btn-heart").addEventListener("click", sendHeart);
+  $("#btn-spin").addEventListener("click", spinWheel);
+  document.querySelectorAll(".clean-btn").forEach((b) => b.addEventListener("click", () => markCleaned(+b.dataset.amount)));
 
   $("#add-item").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -412,7 +608,7 @@ function bindUI() {
 
   // iOS coupe la connexion temps réel en arrière-plan : on resynchronise au retour
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && state.user) refresh();
+    if (document.visibilityState === "visible" && state.user) { refresh(); loadCleanings(); }
   });
 }
 
