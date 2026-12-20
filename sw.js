@@ -1,5 +1,5 @@
 // Service worker : reçoit les notifications push et garde l'app disponible hors ligne.
-const CACHE = "schlaghouse-v2";
+const CACHE = "schlaghouse-v3";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "config.js", "manifest.json", "icon-192.png"];
 
 self.addEventListener("install", (e) => {
@@ -19,7 +19,7 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: "no-cache" }) // toujours vérifier s'il y a une nouvelle version
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
