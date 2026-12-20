@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Schlaghouse">
+  <meta name="theme-color" content="#FFF8F1">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <title>Schlaghouse</title>
+</head>
+<body>
+  <!-- Connexion -->
+  <section id="screen-login" class="screen login" hidden>
+    <img src="icon-192.png" alt="" class="login-logo">
+    <h1>Schlaghouse</h1>
+    <form id="login-form">
+      <input id="login-email" type="email" placeholder="E-mail" autocomplete="username" required>
+      <input id="login-password" type="password" placeholder="Mot de passe" autocomplete="current-password" required>
+      <button class="btn primary" type="submit">Se connecter</button>
+      <p id="login-error" class="error" hidden></p>
+    </form>
+  </section>
+
+  <!-- App -->
+  <section id="screen-main" class="screen" hidden>
+    <header class="topbar">
+      <h1>Schlaghouse</h1>
+      <button id="btn-settings" class="icon-btn" aria-label="Réglages">⚙︎</button>
+    </header>
+
+    <div id="demo-banner" class="banner demo" hidden>Mode démo : les données restent sur cet appareil. Remplis <code>config.js</code> pour partager.</div>
+    <div id="notif-banner" class="banner" hidden>
+      <span>Active les notifications pour être prévenu·e.</span>
+      <button id="btn-enable-notif-banner" class="btn small">Activer</button>
+    </div>
+
+    <main>
+      <div id="tab-home" class="tab">
+        <h2>En ce moment</h2>
+        <ul id="active-alerts" class="alerts"></ul>
+        <p id="no-alerts" class="empty">Rien à signaler 🌿</p>
+
+        <h2>Signaler</h2>
+        <div id="alert-grid" class="grid"></div>
+        <p id="last-heart" class="muted center"></p>
+      </div>
+
+      <div id="tab-list" class="tab" hidden>
+        <form id="add-item" class="add-item">
+          <input id="item-input" placeholder="Ajouter un article…" autocomplete="off" enterkeyhint="done" maxlength="80">
+          <button class="btn primary" type="submit" aria-label="Ajouter">＋</button>
+        </form>
+        <ul id="items" class="items"></ul>
+        <p id="no-items" class="empty">La liste est vide 🛒</p>
+        <button id="btn-clear-done" class="btn ghost" hidden>Retirer les articles cochés</button>
+      </div>
+    </main>
+
+    <nav class="tabbar">
+      <button data-tab="home" class="tab-btn active"><span class="ico">🏠</span><span>Maison</span><b id="home-count" class="count" hidden></b></button>
+      <button id="btn-heart" class="heart-btn" aria-label="Envoyer un cœur">❤️</button>
+      <button data-tab="list" class="tab-btn"><span class="ico">🛒</span><span>Courses</span><b id="list-count" class="count" hidden></b></button>
+    </nav>
+  </section>
+
+  <!-- Réglages -->
+  <dialog id="dlg-settings">
+    <form method="dialog" class="sheet">
+      <h2>Réglages</h2>
+      <label>Ton prénom
+        <input id="set-name" maxlength="30" autocomplete="given-name">
+      </label>
+      <button id="btn-save-name" class="btn" type="button">Enregistrer le prénom</button>
+      <hr>
+      <p id="notif-status" class="muted"></p>
+      <button id="btn-enable-notif" class="btn" type="button">Activer les notifications</button>
+      <button id="btn-test-notif" class="btn ghost" type="button">M'envoyer une notification test</button>
+      <hr>
+      <button id="btn-logout" class="btn ghost danger" type="button">Se déconnecter</button>
+      <button class="btn primary" value="close">Fermer</button>
+    </form>
+  </dialog>
+
+  <!-- Alerte « Autre » -->
+  <dialog id="dlg-other">
+    <form method="dialog" class="sheet" id="other-form">
+      <h2>Autre alerte</h2>
+      <input id="other-input" placeholder="Ex. : plus de café" maxlength="60" required>
+      <div class="row">
+        <button class="btn ghost" value="cancel" formnovalidate>Annuler</button>
+        <button class="btn primary" value="ok">Envoyer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Prénom (première connexion) -->
+  <dialog id="dlg-name">
+    <form method="dialog" class="sheet" id="name-form">
+      <h2>Comment tu t'appelles ?</h2>
+      <p class="muted">Ton prénom apparaîtra dans les notifications.</p>
+      <input id="name-input" maxlength="30" required autocomplete="given-name">
+      <button class="btn primary" value="ok">C'est parti</button>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+  <div id="hearts-layer" aria-hidden="true"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

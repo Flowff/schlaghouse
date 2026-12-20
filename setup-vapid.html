@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schlaghouse : générer les clés de notification</title>
+<style>
+  body { font: 16px/1.5 -apple-system, system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; color: #2B2320; background: #FFF8F1; }
+  button { font: inherit; padding: 12px 18px; border: 0; border-radius: 12px; background: #E8574A; color: #fff; font-weight: 600; }
+  label { display: block; font-weight: 600; margin-top: 20px; }
+  textarea { width: 100%; font: 13px ui-monospace, monospace; padding: 10px; border-radius: 10px; border: 1px solid #E8D8CC; box-sizing: border-box; }
+  .note { background: #fff; padding: 12px 14px; border-radius: 12px; border: 1px solid #F0E4DA; }
+</style>
+</head>
+<body>
+  <h1>Clés de notification (VAPID)</h1>
+  <p class="note">Les clés sont créées <strong>dans ton navigateur</strong> : rien n'est envoyé ni enregistré. Fais-le <strong>une seule fois</strong>, puis garde-les précieusement.</p>
+  <button id="go">Générer mes clés</button>
+
+  <label>1. Clé publique → dans <code>config.js</code> (VAPID_PUBLIC_KEY) ET dans les secrets Supabase (VAPID_PUBLIC_KEY)</label>
+  <textarea id="pub" rows="3" readonly></textarea>
+
+  <label>2. Clé privée → UNIQUEMENT dans les secrets Supabase (VAPID_PRIVATE_KEY). Ne la mets jamais dans config.js.</label>
+  <textarea id="priv" rows="2" readonly></textarea>
+
+<script>
+  const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  document.getElementById("go").onclick = async () => {
+    const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const pub = await crypto.subtle.exportKey("raw", kp.publicKey);
+    const jwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
+    document.getElementById("pub").value = b64url(pub);
+    document.getElementById("priv").value = jwk.d;
+  };
+</script>
+</body>
+</html>
